@@ -4,4 +4,10 @@ __pycache__/
 .coverage
 htmlcov/
 .venv/
-venv/
+sql_practice.py
+.env
+*.db
+sample_auth.log.save
+sql_practice.py
+sqlnew.py
+hash_practice.py

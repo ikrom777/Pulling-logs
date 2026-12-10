@@ -3,6 +3,7 @@ import logging
 import socket
 import pytest
 from datetime import datetime, timedelta
+from abuseipdb_client import AbuseIPDBError
 
 FAILED = "Oct 25 03:12:01 server sshd[1234]: Failed password for root from 203.0.113.5 port 52341 ssh2"
 INVALID = "Oct 25 03:12:05 server sshd[1234]: Failed password for invalid user admin from 198.51.100.7 port 40022 ssh2"
@@ -396,3 +397,30 @@ def test_resolve_hostname_returns_name(monkeypatch):
     monkeypatch.setattr(socket, "gethostbyaddr", fake_lookup)
 
     assert resolve_hostname("203.0.113.5") == "scanner.example.net"
+
+def test_top_offenders_section_shows_score(monkeypatch):
+    def fake_lookup(ip, conn, client):
+        return 7
+    monkeypatch.setattr("pullinglogs.get_score",fake_lookup)
+    monkeypatch.setattr("pullinglogs.resolve_hostname", lambda ip:"host.example")
+
+    result = top_offenders_section([("203.0.113.5", 2)], client=object(), conn=object())
+
+    assert "Score: 7" in result[1]
+
+def test_top_offenders_section_unknown_on_error(monkeypatch):
+    def fake_lookup(ip, conn, client):
+        raise AbuseIPDBError("boom")
+    monkeypatch.setattr("pullinglogs.get_score", fake_lookup)
+    monkeypatch.setattr("pullinglogs.resolve_hostname", lambda ip:"host.example")
+
+    result = top_offenders_section([("203.0.113.5", 2)], client=object(), conn=object())
+
+    assert "unknown" in result[1]
+
+def test_top_offenders_section_no_score_without_enrich(monkeypatch):
+    monkeypatch.setattr("pullinglogs.resolve_hostname", lambda ip:"host.example")
+
+    result = top_offenders_section([("203.0.113.5", 2)])
+
+    assert "Score" not in result[1]

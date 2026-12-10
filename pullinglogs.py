@@ -5,6 +5,12 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 import argparse
 import socket
+import sqlite3
+import os
+from abuseipdb_client import AbuseIPDBClient, AbuseIPDBError
+from dotenv import load_dotenv
+
+from ip_cache import init_cache_db, get_score
 
 log = logging.getLogger(__name__)
 
@@ -92,7 +98,7 @@ def top_offenders(entries, n=3):
     counts = count_failed_by_ip(entries)
     return counts.most_common(n)
 
-def top_offenders_section(offenders):
+def top_offenders_section(offenders, client=None, conn=None):
     lines = ["TOP OFFENDERS (total failed logins)"]
     if not offenders:
         lines.append("No failed logins recorded.")
@@ -100,7 +106,15 @@ def top_offenders_section(offenders):
     for ip, count in offenders:
         name = resolve_hostname(ip)
         shown = name or "no hostname"
-        lines.append(f"{ip:<16}{count:<10}{shown:<5}")
+        line = f"{ip:<16}{count:<10}{shown:<25 }"
+        if client is not None and conn is not None:
+            try:
+                score = get_score(ip, conn, client)
+            except AbuseIPDBError as e:
+                log.warning("score lookup failed for %s: %s", ip, e)
+                score = "unknown"
+            line = line +f" Score: {score}"
+        lines.append(line)
     return lines
 
 def parse_line(line):
@@ -130,7 +144,7 @@ def parse_log(lines):
             results.append(result)
     return results
 
-def build_report(entries, threshold=5, window=timedelta(minutes=5), year=2026, n=3):
+def build_report(entries, threshold=5, window=timedelta(minutes=5), year=2026, n=3, client=None, conn=None):
     report = []
     result = detect_compromised(entries, threshold=threshold, window=window, year=year)
     flagged = detect_brute_force(entries, threshold=threshold, window=window, year=year)
@@ -138,7 +152,7 @@ def build_report(entries, threshold=5, window=timedelta(minutes=5), year=2026, n
     report.append("")
     report.extend(brute_force_section(flagged, result))
     report.append("")
-    report.extend(top_offenders_section(top_offenders(entries, n=n)))
+    report.extend(top_offenders_section(top_offenders(entries, n=n), client=client, conn=conn))
     return "\n".join(report)
 
 def main(argv=None):
@@ -148,6 +162,7 @@ def main(argv=None):
     parser.add_argument("-w", "--window", type=int, default=5)
     parser.add_argument("-y", "--year", type=int, default=2026)
     parser.add_argument("-n", "--top", type=int, default=3)
+    parser.add_argument("-e", "--enrich", action="store_true", help="look up each top offender's AbuseIPDB score (cached in SQLite) and add it to the report")
 
     args = parser.parse_args(argv)
 
@@ -156,9 +171,21 @@ def main(argv=None):
 
     entries = parse_log(lines)
 
+    conn = None
+    client = None
+    if args.enrich:
+        load_dotenv()
+        conn = sqlite3.connect("logins.db")
+        init_cache_db(conn)
+        client = AbuseIPDBClient(api_key=os.environ["ABUSEIPDB_API_KEY"])
+    try:
+        report = build_report(entries, threshold=args.threshold, window=timedelta(minutes=args.window), year=args.year, n=args.top, client=client, conn=conn)
+    finally:
+        if conn is not None:
+            conn.close()
+
     failed = count_failed_by_ip(entries)
     offenders = top_offenders(entries, n=args.top)
-    report = build_report(entries, threshold=args.threshold, window=timedelta(minutes=args.window), year=args.year, n=args.top)
     
     return "\n".join([str(failed), str(offenders), report])
 
