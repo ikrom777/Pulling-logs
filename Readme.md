@@ -207,6 +207,14 @@ Naming the test file stops pytest from searching other folders for tests.
 - a cache hit, which returns the same score without a second API call
 - an expired cache (`ttl_hours=0`), which forces a refetch and confirms the stored score is updated
 
+### Cache queries and repeat offenders
+
+- `get_checked_since(conn, since)` (`ip_cache.py`): cached lookups checked at or after a given UTC datetime, newest first.
+- `get_scores_for(conn, ips, min_score=0)` (`ip_cache.py`): cached scores for a list of IPs, filtered by minimum score, highest first.
+- `repeat_offenders(entries, conn, min_failures=3, min_score=50)` (`pullinglogs.py`): IPs with at least `min_failures` failed logins and a cached abuse score of at least `min_score`.
+
+Limitation: `repeat_offenders` only reports IPs that already have a cached score. An IP that was never looked up with `--enrich` will not appear.
+
 ## Project structure
 
 ```

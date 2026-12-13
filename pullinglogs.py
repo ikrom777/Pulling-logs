@@ -9,8 +9,7 @@ import sqlite3
 import os
 from abuseipdb_client import AbuseIPDBClient, AbuseIPDBError
 from dotenv import load_dotenv
-
-from ip_cache import init_cache_db, get_score
+from ip_cache import init_cache_db, get_score, get_scores_for
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +105,7 @@ def top_offenders_section(offenders, client=None, conn=None):
     for ip, count in offenders:
         name = resolve_hostname(ip)
         shown = name or "no hostname"
-        line = f"{ip:<16}{count:<10}{shown:<25 }"
+        line = f"{ip:<16}{count:<10}{shown:<25}"
         if client is not None and conn is not None:
             try:
                 score = get_score(ip, conn, client)
@@ -154,6 +153,15 @@ def build_report(entries, threshold=5, window=timedelta(minutes=5), year=2026, n
     report.append("")
     report.extend(top_offenders_section(top_offenders(entries, n=n), client=client, conn=conn))
     return "\n".join(report)
+
+def repeat_offenders(entries, conn, min_failures=3, min_score=50):
+    result = []
+    counts = count_failed_by_ip(entries)
+    frequent = [ip for ip, n in counts.items() if n >= min_failures]
+    rows = get_scores_for(conn, frequent, min_score)
+    for ip, score, checked_at in rows:
+        result.append({"ip": ip, "failures": counts[ip], "score": score})
+    return result
 
 def main(argv=None):
     parser = argparse.ArgumentParser()

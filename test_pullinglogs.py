@@ -1,9 +1,11 @@
-from pullinglogs import parse_line, parse_log, count_failed_by_ip, top_offenders, has_burst, detect_brute_force, detect_compromised, top_offenders_section, brute_force_section, compromised_section, build_report, main, resolve_hostname
+from pullinglogs import repeat_offenders, parse_line, parse_log, count_failed_by_ip, top_offenders, has_burst, detect_brute_force, detect_compromised, top_offenders_section, brute_force_section, compromised_section, build_report, main, resolve_hostname
 import logging
 import socket
 import pytest
 from datetime import datetime, timedelta
 from abuseipdb_client import AbuseIPDBError
+import sqlite3
+import ip_cache
 
 FAILED = "Oct 25 03:12:01 server sshd[1234]: Failed password for root from 203.0.113.5 port 52341 ssh2"
 INVALID = "Oct 25 03:12:05 server sshd[1234]: Failed password for invalid user admin from 198.51.100.7 port 40022 ssh2"
@@ -424,3 +426,14 @@ def test_top_offenders_section_no_score_without_enrich(monkeypatch):
     result = top_offenders_section([("203.0.113.5", 2)])
 
     assert "Score" not in result[1]
+
+def test_repeat_offenders_applies_both_filters():
+    entries = [make_entry("203.0.113.5")] * 3 + [make_entry("198.51.100.7")] * 3 + [make_entry("192.0.2.10")]
+
+    conn = sqlite3.connect(":memory:")
+    ip_cache.init_cache_db(conn)
+    ip_cache.cache_score(conn, "203.0.113.5", 90)
+    ip_cache.cache_score(conn, "198.51.100.7", 20)
+    ip_cache.cache_score(conn, "192.0.2.10", 95)
+    result = repeat_offenders(entries, conn, min_failures=3, min_score=50)
+    assert result == [{"ip": "203.0.113.5", "failures": 3, "score": 90}]

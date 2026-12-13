@@ -36,3 +36,15 @@ def get_score(ip, conn, client, ttl_hours=24):
         score_out = result["abuseConfidenceScore"]
         cache_score(conn, ip, score_out)
         return score_out
+
+def get_checked_since(conn, since):
+    cur = conn.cursor()
+    cur.execute("SELECT ip, score, checked_at FROM ip_cache WHERE checked_at >= ? ORDER BY checked_at DESC", (since.isoformat(),))
+    return cur.fetchall()
+
+def get_scores_for(conn, ips, min_score=0):
+    if not ips:
+        return []
+    ip_search = ",".join("?" * len(ips))
+    query = f"SELECT ip, score, checked_at FROM ip_cache WHERE ip IN ({ip_search}) AND score >= ? ORDER BY score DESC"
+    return conn.execute(query, list(ips)+[min_score]).fetchall()
